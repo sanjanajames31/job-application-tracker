@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FastAPI Job Tracker</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
+        body { background-color: #f4f7f6; color: #333; padding: 20px; }
+        .container { max-width: 1000px; margin: 0 auto; }
+        header { margin-bottom: 25px; }
+        
+        /* Stats Grid */
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 30px; }
+        .stat-card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); border-left: 4px solid #3b82f6; }
+        .stat-card.interview { border-left-color: #f59e0b; }
+        .stat-card.offer { border-left-color: #10b981; }
+        .stat-card.rejected { border-left-color: #ef4444; }
+        .stat-card h3 { font-size: 0.9rem; color: #64748b; margin-bottom: 8px; }
+        .stat-card p { font-size: 1.8rem; font-weight: bold; color: #0f172a; }
+
+        /* Sections */
+        .card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); margin-bottom: 25px; }
+        h2 { font-size: 1.2rem; margin-bottom: 15px; }
+        
+        /* Form */
+        form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+        input, select, button { padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.95rem; }
+        button { background-color: #2563eb; color: white; border: none; cursor: pointer; font-weight: 600; }
+        button:hover { background-color: #1d4ed8; }
+
+        /* Table */
+        .list-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { text-align: left; padding: 12px; border-bottom: 1px solid #e2e8f0; }
+        th { background-color: #f8fafc; color: #475569; }
+        .delete-btn { background-color: #ef4444; padding: 6px 10px; font-size: 0.8rem; }
+        .delete-btn:hover { background-color: #dc2626; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Job Application Tracker</h1>
+            <p>Powered by Python FastAPI & SQLite</p>
+        </header>
+
+        <!-- Statistics -->
+        <section class="stats-grid">
+            <div class="stat-card"><h3>Total Applied</h3><p id="total-count">0</p></div>
+            <div class="stat-card interview"><h3>Interviews</h3><p id="interview-count">0</p></div>
+            <div class="stat-card offer"><h3>Offers</h3><p id="offer-count">0</p></div>
+            <div class="stat-card rejected"><h3>Rejected</h3><p id="rejected-count">0</p></div>
+        </section>
+
+        <!-- Add Form -->
+        <section class="card">
+            <h2>Add New Application</h2>
+            <form id="job-form">
+                <input type="text" id="company" placeholder="Company Name" required>
+                <input type="text" id="role" placeholder="Job Role" required>
+                <select id="status">
+                    <option value="Applied">Applied</option>
+                    <option value="Interview">Interview Scheduled</option>
+                    <option value="Offer">Offer Received</option>
+                    <option value="Rejected">Rejected</option>
+                </select>
+                <input type="datetime-local" id="interview-date" title="Interview Date & Time">
+                <button type="submit">Add Application</button>
+            </form>
+        </section>
+
+        <!-- List -->
+        <section class="card">
+            <div class="list-header">
+                <h2>Your Applications</h2>
+                <select id="filter-status" onchange="loadDashboard()">
+                    <option value="All">All Statuses</option>
+                    <option value="Applied">Applied</option>
+                    <option value="Interview">Interview</option>
+                    <option value="Offer">Offer</option>
+                    <option value="Rejected">Rejected</option>
+                </select>
+            </div>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Company</th>
+                        <th>Role</th>
+                        <th>Status</th>
+                        <th>Interview Schedule</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="job-list"></tbody>
+            </table>
+        </section>
+    </div>
+
+    <script>
+        // Fetch and display statistics from FastAPI
+        async function loadStats() {
+            const response = await fetch('/api/stats/');
+            const stats = await response.json();
+            document.getElementById('total-count').textContent = stats.total;
+            document.getElementById('interview-count').textContent = stats.interview;
+            document.getElementById('offer-count').textContent = stats.offer;
+            document.getElementById('rejected-count').textContent = stats.rejected;
+        }
+
+        // Fetch and render jobs from FastAPI
+        async function loadJobs() {
+            const filter = document.getElementById('filter-status').value;
+            const response = await fetch(`/api/jobs/?status=${filter}`);
+            const jobs = await response.json();
+            
+            const jobList = document.getElementById('job-list');
+            jobList.innerHTML = '';
+
+            jobs.forEach(job => {
+                const formattedDate = job.interview_date 
+                    ? new Date(job.interview_date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+                    : 'Not scheduled';
+
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td><strong>${job.company}</strong></td>
+                    <td>${job.role}</td>
+                    <td>
+                        <select onchange="updateStatus(${job.id}, this.value)">
+                            <option value="Applied" ${job.status === 'Applied' ? 'selected' : ''}>Applied</option>
+                            <option value="Interview" ${job.status === 'Interview' ? 'selected' : ''}>Interview</option>
+                            <option value="Offer" ${job.status === 'Offer' ? 'selected' : ''}>Offer</option>
+                            <option value="Rejected" ${job.status === 'Rejected' ? 'selected' : ''}>Rejected</option>
+                        </select>
+                    </td>
+                    <td>${formattedDate}</td>
+                    <td><button class="delete-btn" onclick="deleteJob(${job.id})">Delete</button></td>
+                `;
+                jobList.appendChild(row);
+            });
+        }
+
+        async function loadDashboard() {
+            await loadStats();
+            await loadJobs();
+        }
+
+        // Handle Form Submit (POST request)
+        document.getElementById('job-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const interviewInput = document.getElementById('interview-date').value;
+            
+            const payload = {
+                company: document.getElementById('company').value,
+                role: document.getElementById('role').value,
+                status: document.getElementById('status').value,
+                interview_date: interviewInput ? interviewInput : null
+            };
+
+            await fetch('/api/jobs/', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            e.target.reset();
+            loadDashboard();
+        });
+
+        // Update Status (PATCH request)
+        async function updateStatus(id, newStatus) {
+            await fetch(`/api/jobs/${id}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ status: newStatus })
+            });
+            loadDashboard();
+        }
+
+        // Delete Job (DELETE request)
+        async function deleteJob(id) {
+            await fetch(`/api/jobs/${id}`, { method: 'DELETE' });
+            loadDashboard();
+        }
+
+        // Load data when page opens
+        loadDashboard();
+    </script>
+</body>
+</html>
